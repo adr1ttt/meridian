@@ -239,7 +239,12 @@ services:
   zipkin:
     image: openzipkin/zipkin-slim:3
     profiles: [monitoring]
-    mem_limit: 384m
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      # Traces live in memory, and the default of 500,000 spans does not fit.
+      MEM_MAX_SPANS: 50000
+      JAVA_OPTS: -Xms128m -Xmx320m
     ports: ["127.0.0.1:9411:9411"]
 
   loki:
