@@ -2,6 +2,7 @@ package dev.meridian.notification;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -45,13 +46,13 @@ class NotificationStore {
                 .param("customerId", customerId).update();
     }
 
-    List<PendingEmail> lockUnsent(int limit) {
+    Optional<PendingEmail> lockNextUnsent() {
         return jdbc.sql("""
                         SELECT id, email, order_id, title, body FROM notifications
                         WHERE emailed_at IS NULL AND email_tries < :maxTries AND next_email_at <= now()
-                        ORDER BY created_at LIMIT :limit FOR UPDATE SKIP LOCKED
+                        ORDER BY created_at LIMIT 1 FOR UPDATE SKIP LOCKED
                         """)
-                .param("maxTries", MAX_EMAIL_TRIES).param("limit", limit).query(PendingEmail.class).list();
+                .param("maxTries", MAX_EMAIL_TRIES).query(PendingEmail.class).optional();
     }
 
     void markEmailed(UUID id) {
