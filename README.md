@@ -104,9 +104,9 @@ The product pictures are 3D renders made for this project.
 | | |
 |---|---|
 | 100 people buy the last unit at once | 1 order, 99 told it is sold out |
-| 40 shoppers ordering for 30 seconds, each payment sent 5 times | 845 orders, 845 charges |
-| Order placed to order confirmed, in that run | 1.45 s median, 1.72 s at the 95th percentile, 0.6 s of it the simulated bank |
-| 1,000 people browsing | 787 requests per second, no failures, 36 ms at the 95th percentile |
+| 40 shoppers ordering for 30 seconds, each payment sent 5 times | 797 orders, 797 charges |
+| Order placed to order confirmed, in that run | 1.50 s median, 1.95 s at the 95th percentile, 0.6 s of it the simulated bank |
+| 1,000 people browsing | 791 requests per second, no failures, 20 ms at the 95th percentile |
 
 Everything ran on one 4-core machine, including the load generator. The full numbers and how to repeat them are
 in [docs/benchmarks.md](docs/benchmarks.md).

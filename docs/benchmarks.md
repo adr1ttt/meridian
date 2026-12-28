@@ -17,13 +17,13 @@ these numbers show how the system behaves, not how far it could scale.
 
 | | |
 |---|---|
-| Orders confirmed | 845 |
-| Charges | 845 |
-| Order to confirmation, median | 1.45 s |
-| Order to confirmation, 95th percentile | 1.72 s |
+| Orders confirmed | 797 |
+| Charges | 797 |
+| Order to confirmation, median | 1.50 s |
+| Order to confirmation, 95th percentile | 1.95 s |
 
 The simulated card provider takes 600 ms of that. Monitoring and tracing were on. This was the second run. Right after a restart, while Java is
-still warming up, the same test confirmed 549 orders with a 95th percentile of 5.2 s, also with one charge each.
+still warming up, it is slower: an earlier cold run confirmed 549 orders with a 95th percentile of 5.2 s.
 
 ## Browsing, with and without the cache
 
@@ -32,11 +32,12 @@ with one full run before measuring.
 
 | | Requests per second | Median | 95th percentile | Failures |
 |---|---|---|---|---|
-| With Redis cache | 787 | 3.2 ms | 35.7 ms | 0 |
-| Without | 788 | 3.0 ms | 23.6 ms | 0 |
+| With Redis cache | 791 | 3.3 ms | 20 ms | 0 |
+| Without | 783 | 4.2 ms | 48 ms | 0 |
 
-The cache does not make pages faster here. With 20 products everything PostgreSQL needs is in memory already, and
-asking Redis costs about the same. What the cache does is take the work away from the database:
+Do not read much into that gap. The run without the cache always went first, and in an earlier round the result
+was the other way around (36 ms with, 24 ms without). With 20 products everything PostgreSQL needs is in memory
+already. What the cache reliably does is take work away from the database:
 
 | 200 catalogue reads | Table and index scans in PostgreSQL |
 |---|---|
