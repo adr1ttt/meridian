@@ -8,6 +8,7 @@ import dev.meridian.common.contracts.PaymentEvent;
 import dev.meridian.common.contracts.Topics;
 import dev.meridian.common.messaging.Outbox;
 import dev.meridian.common.web.ApiException;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -29,33 +30,44 @@ class OrderSaga {
 
     private static final Logger log = LoggerFactory.getLogger(OrderSaga.class);
 
+    private static final String FINISHED = "meridian.orders.finished";
+
     private final OrderRepository orders;
     private final Outbox outbox;
     private final OrderProperties properties;
+    private final MeterRegistry metrics;
 
-    OrderSaga(OrderRepository orders, Outbox outbox, OrderProperties properties) {
+    OrderSaga(OrderRepository orders, Outbox outbox, OrderProperties properties, MeterRegistry metrics) {
         this.orders = orders;
         this.outbox = outbox;
         this.properties = properties;
+        this.metrics = metrics;
+        // Registered up front, so the dashboard sees the very first order as a change from zero.
+        metrics.counter(FINISHED, "outcome", "CONFIRMED");
+        for (CancelReason reason : CancelReason.values()) {
+            metrics.counter(FINISHED, "outcome", reason.name());
+        }
     }
 
     void start(UUID orderId, List<Order.Line> lines) {
         orders.addStep(orderId, "PLACED");
-        outbox.send(Topics.INVENTORY_COMMANDS, new InventoryCommand.Reserve(orderId, lines.stream()
-                .map(line -> new InventoryCommand.Line(line.productId(), line.quantity()))
-                .toList()));
+        reserve(orderId, lines);
     }
 
     void stockReserved(UUID orderId) {
         Order order = orders.lock(orderId);
+        if (order.status() == OrderStatus.CANCELLED) {
+            // A repeated Reserve found stock after the first one was turned down. Nobody wants it any more.
+            outbox.send(Topics.INVENTORY_COMMANDS, new InventoryCommand.Release(orderId));
+            return;
+        }
         if (!expect(order, "StockReserved", OrderStatus.PENDING)) {
             return;
         }
         orders.setStatus(orderId, OrderStatus.STOCK_RESERVED);
         orders.setHoldExpiry(orderId, Instant.now().plus(properties.hold()));
         orders.addStep(orderId, "STOCK_RESERVED");
-        outbox.send(Topics.PAYMENT_COMMANDS, new PaymentCommand.Open(
-                orderId, order.customerId(), order.totalCents(), order.currency()));
+        openPayment(order);
     }
 
     void stockRejected(UUID orderId) {
@@ -82,6 +94,7 @@ class OrderSaga {
         orders.addStep(order.id(), "PAID");
         String invoice = orders.createInvoice(order.id(), payment.reference(), payment.card());
         orders.addStep(order.id(), "CONFIRMED");
+        count("CONFIRMED");
         outbox.send(Topics.INVENTORY_COMMANDS, new InventoryCommand.Commit(order.id()));
         outbox.send(Topics.ORDER_EVENTS, new OrderEvent.Confirmed(order.id(), order.number(), invoice,
                 customer(order),
@@ -125,6 +138,33 @@ class OrderSaga {
         return expired.size();
     }
 
+    /** Every receiver answers a repeated command the way it answered the first one. */
+    void resendUnanswered() {
+        for (Order order : orders.lockUnanswered(100)) {
+            log.warn("No answer for order {} in state {}, asking again", order.number(), order.status());
+            switch (order.status()) {
+                case PENDING -> reserve(order.id(), orders.lines(order.id()));
+                case STOCK_RESERVED -> openPayment(order);
+                case CANCELLING -> {
+                    openPayment(order);
+                    outbox.send(Topics.PAYMENT_COMMANDS, new PaymentCommand.Cancel(order.id()));
+                }
+                default -> throw new IllegalStateException("Nothing to resend in " + order.status());
+            }
+        }
+    }
+
+    private void reserve(UUID orderId, List<Order.Line> lines) {
+        outbox.send(Topics.INVENTORY_COMMANDS, new InventoryCommand.Reserve(orderId, lines.stream()
+                .map(line -> new InventoryCommand.Line(line.productId(), line.quantity()))
+                .toList()));
+    }
+
+    private void openPayment(Order order) {
+        outbox.send(Topics.PAYMENT_COMMANDS, new PaymentCommand.Open(
+                order.id(), order.customerId(), order.totalCents(), order.currency()));
+    }
+
     private void requestCancel(Order order, CancelReason reason) {
         orders.setStatus(order.id(), OrderStatus.CANCELLING);
         orders.setCancelReason(order.id(), reason);
@@ -140,8 +180,13 @@ class OrderSaga {
         orders.setStatus(order.id(), OrderStatus.CANCELLED);
         orders.setCancelReason(order.id(), reason);
         orders.addStep(order.id(), "CANCELLED");
+        count(reason.name());
         outbox.send(Topics.ORDER_EVENTS,
                 new OrderEvent.Cancelled(order.id(), order.number(), customer(order), reason));
+    }
+
+    private void count(String outcome) {
+        metrics.counter(FINISHED, "outcome", outcome).increment();
     }
 
     private static OrderEvent.Customer customer(Order order) {

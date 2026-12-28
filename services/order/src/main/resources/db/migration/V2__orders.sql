@@ -23,12 +23,15 @@ CREATE TABLE orders (
     ship_postcode   TEXT        NOT NULL,
     ship_country    TEXT        NOT NULL,
     hold_expires_at TIMESTAMPTZ,
+    -- When to repeat the last command if no answer has come by then.
+    resend_at       TIMESTAMPTZ NOT NULL DEFAULT now() + interval '1 minute',
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (customer_id, idempotency_key)
 );
 
 CREATE INDEX orders_customer ON orders (customer_id, created_at DESC);
 CREATE INDEX orders_open_holds ON orders (hold_expires_at) WHERE status IN ('STOCK_RESERVED', 'AWAITING_PAYMENT');
+CREATE INDEX orders_unanswered ON orders (resend_at) WHERE status IN ('PENDING', 'STOCK_RESERVED', 'CANCELLING');
 
 -- Name and price are copied, so later catalogue edits do not change old orders.
 CREATE TABLE order_lines (

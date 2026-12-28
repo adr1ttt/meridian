@@ -65,9 +65,13 @@ class PaymentStore {
             // Money may be moving right now. finish() decides once the provider has answered.
             case "PROCESSING" -> jdbc.sql("UPDATE payments SET cancel_requested = TRUE WHERE order_id = :orderId")
                     .param("orderId", orderId).update();
-            default -> {
-                // Already settled, and that event is on its way to the order service.
-            }
+            // Already settled. Say so again, in case the order service never got the first answer.
+            case "SUCCEEDED" -> announceSuccess(attempts(orderId).stream()
+                    .filter(attempt -> attempt.status().equals("SUCCEEDED")).findFirst().orElseThrow());
+            case "FAILED" -> outbox.send(Topics.PAYMENT_EVENTS,
+                    new PaymentEvent.Failed(orderId, attempts(orderId).getLast().declineReason()));
+            case "CANCELLED" -> outbox.send(Topics.PAYMENT_EVENTS, new PaymentEvent.Cancelled(orderId));
+            default -> throw new IllegalStateException("Unknown payment status " + payment.status());
         }
     }
 
@@ -128,8 +132,7 @@ class PaymentStore {
 
         if (result.approved()) {
             setStatus(orderId, "SUCCEEDED");
-            outbox.send(Topics.PAYMENT_EVENTS, new PaymentEvent.Succeeded(orderId, result.reference(),
-                    SimulatedCardProvider.TEST_CARDS.get(attempt.cardToken())));
+            announceSuccess(attempt);
         } else if (payment.cancelRequested()) {
             markCancelled(orderId);
         } else if (attempts(orderId).size() >= properties.maxAttempts()) {
@@ -167,6 +170,11 @@ class PaymentStore {
     private Optional<Payment> lock(UUID orderId) {
         return jdbc.sql("SELECT * FROM payments WHERE order_id = :orderId FOR UPDATE")
                 .param("orderId", orderId).query(Payment.class).optional();
+    }
+
+    private void announceSuccess(Attempt attempt) {
+        outbox.send(Topics.PAYMENT_EVENTS, new PaymentEvent.Succeeded(attempt.orderId(), attempt.reference(),
+                SimulatedCardProvider.TEST_CARDS.get(attempt.cardToken())));
     }
 
     private void markCancelled(UUID orderId) {

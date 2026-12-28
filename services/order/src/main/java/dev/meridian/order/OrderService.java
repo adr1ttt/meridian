@@ -46,6 +46,10 @@ class OrderService {
     Order place(CurrentUser customer, String idempotencyKey, PlaceOrder request) {
         Map<UUID, Integer> quantities = request.items().stream().collect(Collectors.toMap(
                 OrderController.Item::productId, OrderController.Item::quantity, Integer::sum, TreeMap::new));
+        if (quantities.values().stream().anyMatch(quantity -> quantity > OrderController.MAX_QUANTITY)) {
+            throw ApiException.unprocessable("too_many", "An order can have up to "
+                    + OrderController.MAX_QUANTITY + " of each product");
+        }
         String requestHash = hash(quantities + "|" + request.address());
 
         Optional<Order> existing = orders.findByIdempotencyKey(customer.id(), idempotencyKey);
@@ -82,6 +86,11 @@ class OrderService {
         if (count > 0) {
             log.info("Cancelling {} orders that ran out of time", count);
         }
+    }
+
+    @Scheduled(fixedDelay = 10, timeUnit = TimeUnit.SECONDS)
+    void resendUnanswered() {
+        saga.resendUnanswered();
     }
 
     private List<Order.Line> price(Map<UUID, Integer> quantities) {

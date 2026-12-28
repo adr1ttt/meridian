@@ -35,6 +35,11 @@ public class StockService {
      */
     @Transactional
     public List<UUID> reserve(UUID orderId, List<Line> lines) {
+        // The order service asks again when it has not heard back for a while.
+        if (jdbc.sql("SELECT EXISTS (SELECT 1 FROM reservations WHERE order_id = :orderId)")
+                .param("orderId", orderId).query(Boolean.class).single()) {
+            return List.of();
+        }
         Map<UUID, Integer> wanted = lines.stream()
                 .collect(Collectors.toMap(Line::productId, Line::quantity, Integer::sum, TreeMap::new));
 

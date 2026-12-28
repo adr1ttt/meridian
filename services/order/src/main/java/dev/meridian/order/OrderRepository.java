@@ -102,8 +102,21 @@ class OrderRepository {
                 .param("limit", limit).query(Order.class).list();
     }
 
+    /** Orders waiting for another service that has been silent for a minute. */
+    List<Order> lockUnanswered(int limit) {
+        List<Order> unanswered = jdbc.sql("""
+                        SELECT * FROM orders
+                        WHERE status IN ('PENDING', 'STOCK_RESERVED', 'CANCELLING') AND resend_at < now()
+                        ORDER BY resend_at LIMIT :limit FOR UPDATE SKIP LOCKED
+                        """)
+                .param("limit", limit).query(Order.class).list();
+        unanswered.forEach(order -> setStatus(order.id(), order.status()));
+        return unanswered;
+    }
+
+    /** Also restarts the clock for {@link #lockUnanswered}. */
     void setStatus(UUID id, OrderStatus status) {
-        jdbc.sql("UPDATE orders SET status = :status WHERE id = :id")
+        jdbc.sql("UPDATE orders SET status = :status, resend_at = now() + interval '1 minute' WHERE id = :id")
                 .param("status", status.name()).param("id", id).update();
     }
 

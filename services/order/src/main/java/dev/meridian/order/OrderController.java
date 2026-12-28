@@ -29,7 +29,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/orders")
 class OrderController {
 
-    record Item(@NotNull UUID productId, @Min(1) @Max(10) int quantity) {
+    static final int MAX_QUANTITY = 10;
+
+    record Item(@NotNull UUID productId, @Min(1) @Max(MAX_QUANTITY) int quantity) {
     }
 
     record Address(
@@ -41,7 +43,7 @@ class OrderController {
             @NotBlank @Size(max = 60) String country) {
     }
 
-    record PlaceOrder(@NotEmpty @Size(max = 30) List<@Valid Item> items, @NotNull @Valid Address address) {
+    record PlaceOrder(@NotEmpty @Size(max = 30) List<@NotNull @Valid Item> items, @NotNull @Valid Address address) {
     }
 
     record OrderView(UUID id, String number, OrderStatus status, CancelReason cancelReason, String currency,
