@@ -69,16 +69,22 @@ public class CartService {
         }
     }
 
-    /** Moves a guest's cart into their account after they sign in. */
+    /** Moves a guest's cart into their account after they sign in. Lines that do not fit stay behind. */
     public void merge(Owner guest, Owner customer) {
         for (Item item : items(guest)) {
-            add(customer, item.productId(), item.quantity());
+            // Deleting first decides who moves the line if two sign-ins merge the same cart.
+            if (hasRoom(customer, item.productId()) && hash.delete(guest.key(), item.productId().toString()) == 1) {
+                add(customer, item.productId(), item.quantity());
+            }
         }
-        redis.delete(guest.key());
+    }
+
+    private boolean hasRoom(Owner owner, UUID productId) {
+        return hash.size(owner.key()) < MAX_LINES || hash.hasKey(owner.key(), productId.toString());
     }
 
     private void requireRoom(Owner owner, UUID productId) {
-        if (hash.size(owner.key()) >= MAX_LINES && !hash.hasKey(owner.key(), productId.toString())) {
+        if (!hasRoom(owner, productId)) {
             throw ApiException.unprocessable("cart_full", "A cart holds up to " + MAX_LINES + " different products");
         }
     }
