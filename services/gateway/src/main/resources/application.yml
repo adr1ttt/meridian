@@ -6,6 +6,8 @@ spring:
     timeout: 1s
   security.oauth2.resourceserver.jwt.jwk-set-uri: ${AUTH_URL:http://localhost:8081}/.well-known/jwks.json
   cloud:
+    # On by default, and it refuses everything past 25 calls at once per service.
+    circuitbreaker.bulkhead.resilience4j.enabled: false
     gateway.server.webflux:
       httpclient:
         connect-timeout: 1000
@@ -36,6 +38,9 @@ spring:
                 key-resolver: "#{@clientKey}"
                 redis-rate-limiter.replenishRate: ${API_RATE:50}
                 redis-rate-limiter.burstCapacity: ${API_BURST:150}
+            # The breaker wraps the retry, otherwise its fallback answer would be retried too.
+            - name: CircuitBreaker
+              args: { name: product, fallbackUri: "forward:/unavailable" }
             - &retry-reads
               name: Retry
               args:
@@ -46,8 +51,6 @@ spring:
                   firstBackoff: 100ms
                   maxBackoff: 500ms
                   factor: 2
-            - name: CircuitBreaker
-              args: { name: product, fallbackUri: "forward:/unavailable" }
         - id: cart
           uri: ${CART_URL:http://localhost:8083}
           predicates:
@@ -62,18 +65,18 @@ spring:
             - Path=/api/inventory/**
           filters:
             - *api-limit
-            - *retry-reads
             - name: CircuitBreaker
               args: { name: inventory, fallbackUri: "forward:/unavailable" }
+            - *retry-reads
         - id: order
           uri: ${ORDER_URL:http://localhost:8085}
           predicates:
             - Path=/api/orders/**
           filters:
             - *api-limit
-            - *retry-reads
             - name: CircuitBreaker
               args: { name: order, fallbackUri: "forward:/unavailable" }
+            - *retry-reads
         - id: payment
           uri: ${PAYMENT_URL:http://localhost:8086}
           predicates:
@@ -90,24 +93,21 @@ spring:
             - *api-limit
             - name: CircuitBreaker
               args: { name: notification, fallbackUri: "forward:/unavailable" }
-resilience4j:
-  circuitbreaker.configs.default:
-    sliding-window-size: 20
-    minimum-number-of-calls: 10
-    failure-rate-threshold: 50
-    wait-duration-in-open-state: 5s
-    permitted-number-of-calls-in-half-open-state: 3
-    automatic-transition-from-open-to-half-open-enabled: true
-  timelimiter.configs.default.timeout-duration: 10s
 server.port: ${PORT:8080}
 management:
   endpoints.web.exposure.include: health,info,prometheus
   metrics:
     tags.application: ${spring.application.name}
     distribution.percentiles-histogram.http.server.requests: true
+  observations.enable:
+    tasks: false
+    spring.security: false
   tracing:
     sampling.probability: ${TRACE_SAMPLING:1.0}
     export.zipkin:
       enabled: ${TRACING_ENABLED:false}
       endpoint: ${ZIPKIN_URL:http://localhost:9411}/api/v2/spans
-logging.structured.format.console: ${LOG_FORMAT:}
+logging:
+  structured.format.console: ${LOG_FORMAT:}
+  # Startup warnings about annotations inside Spring Cloud Gateway itself.
+  level.org.hibernate.validator.internal.metadata: error
