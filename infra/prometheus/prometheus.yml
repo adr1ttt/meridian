@@ -1,0 +1,19 @@
+global:
+  scrape_interval: 5s
+
+rule_files:
+  - alerts.yml
+
+scrape_configs:
+  - job_name: meridian
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets:
+          - gateway:8080
+          - auth:8081
+          - product:8082
+          - cart:8083
+          - inventory:8084
+          - order:8085
+          - payment:8086
+          - notification:8087

@@ -1,0 +1,27 @@
+groups:
+  - name: meridian
+    rules:
+      - alert: ServiceDown
+        expr: up{job="meridian"} == 0
+        for: 30s
+        annotations:
+          summary: "{{ $labels.instance }} is not answering"
+
+      # Messages pile up here when Kafka is unreachable. Orders stop moving, but nothing is lost.
+      - alert: OutboxStuck
+        expr: meridian_outbox_pending > 50
+        for: 1m
+        annotations:
+          summary: "{{ $labels.application }} has {{ $value }} unsent messages"
+
+      # scripts/replay-dead-letters.sh puts them back once the cause is fixed.
+      - alert: DeadLetters
+        expr: increase(meridian_dead_letters_total[10m]) > 0
+        annotations:
+          summary: "{{ $labels.application }} gave up on a message from {{ $labels.topic }}"
+
+      - alert: CircuitOpen
+        expr: resilience4j_circuitbreaker_state{state="open"} == 1
+        for: 10s
+        annotations:
+          summary: "Circuit {{ $labels.name }} is open in {{ $labels.application }}"

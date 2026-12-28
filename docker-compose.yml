@@ -2,7 +2,7 @@ name: meridian
 
 x-service: &service
   restart: unless-stopped
-  mem_limit: 384m
+  mem_limit: 512m
   healthcheck: &health
     test: ["CMD-SHELL", "wget -qO- http://localhost:$$PORT/actuator/health/readiness | grep -q UP"]
     interval: 5s

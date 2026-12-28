@@ -12,5 +12,5 @@ WORKDIR /app
 RUN adduser -D -H meridian
 COPY --from=build /src/services/${SERVICE}/target/${SERVICE}.jar app.jar
 USER meridian
-ENV JAVA_OPTS="-XX:+UseSerialGC -XX:MaxRAMPercentage=60 -Xss512k"
+ENV JAVA_OPTS="-XX:+UseSerialGC -XX:MaxRAMPercentage=50 -Xss512k"
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]
