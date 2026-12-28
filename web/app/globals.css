@@ -1,0 +1,75 @@
+@import "tailwindcss";
+@import "@fontsource-variable/familjen-grotesk";
+@import "@fontsource-variable/instrument-sans";
+
+@theme {
+  --font-display: "Familjen Grotesk Variable", system-ui, sans-serif;
+  --font-sans: "Instrument Sans Variable", system-ui, sans-serif;
+  --color-ink: #17181c;
+  --color-muted: #63666e;
+  --color-line: #e3e3e0;
+  --color-wash: #f4f3f0;
+  --color-clay: #c65f33;
+  --color-clay-deep: #a84a22;
+  --color-pine: #1c463f;
+  --color-ochre: #e4b04a;
+  --color-danger: #b3261e;
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-white font-sans text-base text-ink;
+  }
+  h1,
+  h2,
+  h3 {
+    @apply font-display font-semibold tracking-tight text-balance;
+  }
+  button:not(:disabled),
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  .page {
+    @apply mx-auto w-full max-w-7xl px-5 sm:px-8;
+  }
+  .button {
+    @apply inline-flex h-12 items-center justify-center gap-2 rounded-full bg-ink px-7 font-medium text-white
+      transition-colors hover:bg-black/75 disabled:bg-ink/35;
+  }
+  .button-quiet {
+    @apply inline-flex h-12 items-center justify-center gap-2 rounded-full border border-ink/25 px-7 font-medium
+      transition-colors hover:border-ink disabled:opacity-40;
+  }
+  .field {
+    @apply h-12 w-full rounded-lg border border-ink/25 bg-white px-4 transition-colors
+      placeholder:text-muted hover:border-ink/50 aria-invalid:border-danger;
+  }
+  .link {
+    @apply underline decoration-ink/30 underline-offset-4 transition-colors hover:decoration-ink;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
