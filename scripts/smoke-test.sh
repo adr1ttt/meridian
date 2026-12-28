@@ -68,7 +68,8 @@ expect 'stock is back after cancelling' "$(available $STOOL)" "$before"
 
 echo 'Twenty checkouts, one unit left'
 TOKEN=$(login admin@meridian.test)
-request PUT "/api/inventory/$SUNDIAL" '{"onHand":1}' > /dev/null
+held=$(request GET "/api/inventory/levels?ids=$SUNDIAL" '' | jq '.[0].reserved')
+request PUT "/api/inventory/$SUNDIAL" "{\"onHand\":$((held + 1))}" > /dev/null
 TOKEN=$(login customer@meridian.test)
 for i in $(seq 20); do place $SUNDIAL 1 "race-$i-$run" | jq -r .id & done > "/tmp/meridian-race-$run"; wait
 won=0; lost=0
