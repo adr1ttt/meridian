@@ -1,0 +1,3 @@
+dev.meridian.common.web.WebAutoConfiguration
+dev.meridian.common.messaging.MessagingAutoConfiguration
+dev.meridian.common.messaging.OutboxAutoConfiguration
