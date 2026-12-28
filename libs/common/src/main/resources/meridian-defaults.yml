@@ -2,7 +2,11 @@
 server:
   shutdown: graceful
 spring:
-  threads.virtual.enabled: true
+  # No virtual threads on Java 21: Kafka consumers never let go of the CPU threads underneath, and with the
+  # broker down that froze whole services.
+  threads.virtual.enabled: false
+  # The outbox can wait on Kafka for a while, and the other jobs should not wait with it.
+  task.scheduling.pool.size: 4
   datasource:
     hikari:
       maximum-pool-size: ${DB_POOL_SIZE:15}

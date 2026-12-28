@@ -129,6 +129,9 @@ every push.
 - **Outages that look like bad messages.** Consumers gave up on a message after five tries. That is right for a
   broken message and wrong when the database is down for a minute, because a successful payment could end
   up parked. Now outages are waited out.
+- **Virtual threads and Kafka.** With Kafka stopped, the order service stopped answering altogether, but only on
+  machines with few cores. The Kafka client held on to every carrier thread that Java 21's virtual threads run
+  on. The outage test caught it in CI, and the services now use ordinary threads.
 - **A hidden limit.** Under load the gateway answered 503 while every service was idle. Spring Cloud's circuit
   breaker comes with a bulkhead that allows 25 calls at once. The load test found it.
 
