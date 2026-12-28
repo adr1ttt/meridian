@@ -1,0 +1,9 @@
+# Lifts the rate limits, since k6 sends everything from one address.
+# docker compose -f docker-compose.yml -f docker-compose.loadtest.yml up -d
+services:
+  gateway:
+    environment:
+      API_RATE: 100000
+      API_BURST: 100000
+      AUTH_RATE: 1000
+      AUTH_BURST: 1000
