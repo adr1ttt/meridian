@@ -1,0 +1,15 @@
+spring:
+  application.name: auth
+  config.import: classpath:meridian-defaults.yml
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/auth
+    username: auth
+    password: ${DB_PASSWORD:meridian}
+server.port: ${PORT:8081}
+meridian:
+  security:
+    public-paths: /.well-known/jwks.json, /api/auth/register, /api/auth/login, /api/auth/refresh, /api/auth/logout
+  auth:
+    access-token-ttl: 15m
+    refresh-token-ttl: 14d
+    demo-users: ${DEMO_USERS:false}
