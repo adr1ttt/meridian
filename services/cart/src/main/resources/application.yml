@@ -1,0 +1,9 @@
+spring:
+  application.name: cart
+  config.import: classpath:meridian-defaults.yml
+server.port: ${PORT:8083}
+meridian:
+  security.public-paths: /api/cart, /api/cart/items, /api/cart/items/*
+  cart:
+    guest-ttl: 7d
+    customer-ttl: 60d
