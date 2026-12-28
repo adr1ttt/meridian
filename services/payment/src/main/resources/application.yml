@@ -1,0 +1,13 @@
+spring:
+  application.name: payment
+  config.import: classpath:meridian-defaults.yml
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/payment
+    username: payment
+    password: ${DB_PASSWORD:meridian}
+  flyway.locations: classpath:db/messaging,classpath:db/migration
+server.port: ${PORT:8086}
+meridian.payment:
+  max-attempts: 3
+  provider-latency: ${PROVIDER_LATENCY:600ms}
+  stuck-after: 30s
