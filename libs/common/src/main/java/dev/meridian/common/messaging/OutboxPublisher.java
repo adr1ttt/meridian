@@ -1,5 +1,7 @@
 package dev.meridian.common.messaging;
 
+import io.micrometer.core.instrument.Gauge;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -26,10 +28,14 @@ public class OutboxPublisher {
     private final KafkaTemplate<String, String> kafka;
     private final TransactionTemplate transaction;
 
-    public OutboxPublisher(JdbcClient jdbc, KafkaTemplate<String, String> kafka, TransactionTemplate transaction) {
+    public OutboxPublisher(JdbcClient jdbc, KafkaTemplate<String, String> kafka, TransactionTemplate transaction,
+                           MeterRegistry metrics) {
         this.jdbc = jdbc;
         this.kafka = kafka;
         this.transaction = transaction;
+        Gauge.builder("meridian.outbox.pending", this::pending)
+                .description("Messages saved but not yet sent to Kafka")
+                .register(metrics);
     }
 
     @Scheduled(fixedDelayString = "${meridian.outbox.poll-ms:100}")
@@ -42,6 +48,10 @@ public class OutboxPublisher {
             // Nothing was marked as published, so the next run sends the same rows again.
             log.warn("Outbox publish failed, will retry: {}", e.toString());
         }
+    }
+
+    private long pending() {
+        return jdbc.sql("SELECT count(*) FROM outbox WHERE published_at IS NULL").query(Long.class).single();
     }
 
     private boolean publishBatch() {

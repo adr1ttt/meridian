@@ -1,5 +1,6 @@
 package dev.meridian.common.messaging;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.tracing.Tracer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -33,7 +34,8 @@ public class OutboxAutoConfiguration {
 
     @Bean
     OutboxPublisher outboxPublisher(
-            JdbcClient jdbc, KafkaTemplate<String, String> kafka, PlatformTransactionManager transactions) {
-        return new OutboxPublisher(jdbc, kafka, new TransactionTemplate(transactions));
+            JdbcClient jdbc, KafkaTemplate<String, String> kafka, PlatformTransactionManager transactions,
+            MeterRegistry metrics) {
+        return new OutboxPublisher(jdbc, kafka, new TransactionTemplate(transactions), metrics);
     }
 }
