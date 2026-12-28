@@ -1,0 +1,262 @@
+name: meridian
+
+x-service: &service
+  restart: unless-stopped
+  mem_limit: 384m
+  healthcheck: &health
+    test: ["CMD-SHELL", "wget -qO- http://localhost:$$PORT/actuator/health/readiness | grep -q UP"]
+    interval: 5s
+    timeout: 3s
+    retries: 40
+    start_period: 20s
+
+x-env: &env
+  DB_HOST: postgres
+  DB_PASSWORD: ${DB_PASSWORD:-meridian}
+  REDIS_HOST: redis
+  KAFKA_BOOTSTRAP: kafka:19092
+  AUTH_URL: http://auth:8081
+  PRODUCT_URL: http://product:8082
+  CART_URL: http://cart:8083
+  INVENTORY_URL: http://inventory:8084
+  ORDER_URL: http://order:8085
+  PAYMENT_URL: http://payment:8086
+  NOTIFICATION_URL: http://notification:8087
+  ZIPKIN_URL: http://zipkin:9411
+  TRACING_ENABLED: ${TRACING_ENABLED:-false}
+  LOG_FORMAT: logstash
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    command: postgres -c max_connections=200
+    environment:
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-meridian}
+      DB_PASSWORD: ${DB_PASSWORD:-meridian}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      # The last database created by init.sh, so this only passes once all of them exist.
+      test: ["CMD", "psql", "-h", "localhost", "-U", "postgres", "-d", "notification", "-c", "SELECT 1"]
+      interval: 3s
+      retries: 30
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy volatile-lru
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      retries: 20
+
+  kafka:
+    image: apache/kafka:4.1.0
+    restart: unless-stopped
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_LISTENERS: INTERNAL://:19092,HOST://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:19092,HOST://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,HOST:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes:
+      - kafka:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    ports: ["127.0.0.1:8025:8025"]
+
+  auth:
+    <<: *service
+    image: meridian/auth
+    build:
+      context: .
+      args: { SERVICE: auth }
+    environment:
+      <<: *env
+      PORT: "8081"
+      DEMO_USERS: ${DEMO_USERS:-false}
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  product:
+    <<: *service
+    image: meridian/product
+    build:
+      context: .
+      args: { SERVICE: product }
+    environment:
+      <<: *env
+      PORT: "8082"
+      CACHE_TYPE: ${CACHE_TYPE:-redis}
+    depends_on:
+      postgres: { condition: service_healthy }
+      redis: { condition: service_healthy }
+
+  cart:
+    <<: *service
+    image: meridian/cart
+    build:
+      context: .
+      args: { SERVICE: cart }
+    environment:
+      <<: *env
+      PORT: "8083"
+    depends_on:
+      redis: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  inventory:
+    <<: *service
+    image: meridian/inventory
+    build:
+      context: .
+      args: { SERVICE: inventory }
+    environment:
+      <<: *env
+      PORT: "8084"
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  order:
+    <<: *service
+    image: meridian/order
+    build:
+      context: .
+      args: { SERVICE: order }
+    environment:
+      <<: *env
+      PORT: "8085"
+      ORDER_HOLD: ${ORDER_HOLD:-15m}
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  payment:
+    <<: *service
+    image: meridian/payment
+    build:
+      context: .
+      args: { SERVICE: payment }
+    environment:
+      <<: *env
+      PORT: "8086"
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  notification:
+    <<: *service
+    image: meridian/notification
+    build:
+      context: .
+      args: { SERVICE: notification }
+    environment:
+      <<: *env
+      PORT: "8087"
+      SMTP_HOST: mailpit
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_healthy }
+
+  gateway:
+    <<: *service
+    image: meridian/gateway
+    build:
+      context: .
+      args: { SERVICE: gateway }
+    environment:
+      <<: *env
+      PORT: "8080"
+      API_RATE: ${API_RATE:-50}
+      API_BURST: ${API_BURST:-150}
+      AUTH_RATE: ${AUTH_RATE:-5}
+      AUTH_BURST: ${AUTH_BURST:-20}
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      redis: { condition: service_healthy }
+      auth: { condition: service_healthy }
+      product: { condition: service_healthy }
+      cart: { condition: service_healthy }
+      inventory: { condition: service_healthy }
+      order: { condition: service_healthy }
+      payment: { condition: service_healthy }
+      notification: { condition: service_healthy }
+
+  web:
+    image: meridian/web
+    restart: unless-stopped
+    build: ./web
+    mem_limit: 384m
+    environment:
+      GATEWAY_URL: http://gateway:8080
+      # Plain http on localhost. Remove this behind TLS so cookies are marked Secure.
+      INSECURE_COOKIES: "true"
+    ports: ["127.0.0.1:3000:3000"]
+    depends_on:
+      gateway: { condition: service_healthy }
+
+  # docker compose --profile monitoring up
+
+  prometheus:
+    image: prom/prometheus:v3.17.0
+    profiles: [monitoring]
+    volumes:
+      - ./infra/prometheus:/etc/prometheus:ro
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    image: grafana/grafana:13.4.1
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-meridian}
+    volumes:
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["127.0.0.1:3001:3000"]
+
+  zipkin:
+    image: openzipkin/zipkin-slim:3
+    profiles: [monitoring]
+    mem_limit: 384m
+    ports: ["127.0.0.1:9411:9411"]
+
+  loki:
+    image: grafana/loki:3.7.11
+    profiles: [monitoring]
+    command: -config.file=/etc/loki/local-config.yaml
+
+  # Ships every container's logs to Loki.
+  alloy:
+    image: grafana/alloy:v1.23.0
+    profiles: [monitoring]
+    command: run /etc/alloy/config.alloy
+    volumes:
+      - ./infra/alloy:/etc/alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+volumes:
+  postgres:
+  redis:
+  kafka:
