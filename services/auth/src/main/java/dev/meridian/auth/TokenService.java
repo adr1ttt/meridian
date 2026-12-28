@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -81,9 +82,11 @@ class TokenService {
     @Transactional(noRollbackFor = ApiException.class)
     Tokens refresh(String refreshToken) {
         String hash = hash(refreshToken);
+        // Signing out and refreshing at the same moment must not leave a fresh token behind.
+        familyOf(hash).ifPresent(this::lockFamily);
         StoredToken stored = jdbc.sql("""
                         SELECT family, user_id, expires_at, used_at, revoked
-                        FROM refresh_tokens WHERE token_hash = :hash FOR UPDATE
+                        FROM refresh_tokens WHERE token_hash = :hash
                         """)
                 .param("hash", hash).query(StoredToken.class).optional()
                 .orElseThrow(TokenService::invalid);
@@ -103,9 +106,20 @@ class TokenService {
 
     @Transactional
     void revoke(String refreshToken) {
-        jdbc.sql("SELECT family FROM refresh_tokens WHERE token_hash = :hash")
-                .param("hash", hash(refreshToken)).query(UUID.class).optional()
-                .ifPresent(this::revokeFamily);
+        familyOf(hash(refreshToken)).ifPresent(family -> {
+            lockFamily(family);
+            revokeFamily(family);
+        });
+    }
+
+    private Optional<UUID> familyOf(String hash) {
+        return jdbc.sql("SELECT family FROM refresh_tokens WHERE token_hash = :hash")
+                .param("hash", hash).query(UUID.class).optional();
+    }
+
+    private void lockFamily(UUID family) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(:key)")
+                .param("key", family.getMostSignificantBits()).query((row, index) -> true).single();
     }
 
     private void revokeFamily(UUID family) {

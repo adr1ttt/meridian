@@ -8,6 +8,7 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
@@ -23,7 +24,6 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 class AuthController {
 
-    // bcrypt ignores everything after 72 bytes, so longer passwords are refused.
     record Registration(
             @NotBlank @Size(max = 80) String name,
             @NotBlank @Email @Size(max = 254) String email,
@@ -59,6 +59,10 @@ class AuthController {
     @PostMapping("/api/auth/register")
     @ResponseStatus(HttpStatus.CREATED)
     Session register(@Valid @RequestBody Registration request) {
+        // bcrypt works on 72 bytes at most, and one character can take up to four.
+        if (request.password().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw ApiException.unprocessable("password_too_long", "That password is too long, try a shorter one");
+        }
         var user = new User(UUID.randomUUID(), request.email().strip(), request.name().strip(),
                 passwords.encode(request.password()), "CUSTOMER");
         if (!users.insert(user)) {
